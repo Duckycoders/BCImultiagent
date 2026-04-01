@@ -1,0 +1,147 @@
+# Default configuration for BCI Multi-Agent Cognitive Architecture
+
+system:
+  system_name: BCI-MACA
+  system_version: 1.0.0
+
+# Signal Processing Agent Configuration
+signal_agent:
+  enabled: true
+  model_config:
+    model_type: bandpass_filter
+    model_path: null
+    hyperparameters:
+      l_freq: 0.5
+      h_freq: 100.0
+      filter_method: fir
+  update_config:
+    update_frequency: 1
+    learning_rate: 0.001
+    batch_size: 32
+    validation_split: 0.2
+  agent_specific_params:
+    notch_filter: true
+    notch_freq: 50.0
+
+# Feature Extraction Agent Configuration
+feature_agent:
+  enabled: true
+  model_config:
+    model_type: csp
+    model_path: null
+    hyperparameters:
+      n_components: 4
+      reg: null
+      log: true
+      norm_trace: true
+  update_config:
+    update_frequency: 1
+    learning_rate: 0.001
+    batch_size: 32
+    validation_split: 0.2
+  agent_specific_params:
+    frequency_bands:
+      delta: [0.5, 4]
+      theta: [4, 8]
+      alpha: [8, 13]
+      beta: [13, 30]
+      gamma: [30, 100]
+
+# Decoding Agent Configuration
+decode_agent:
+  enabled: true
+  model_config:
+    model_type: lda
+    model_path: null
+    hyperparameters:
+      solver: svd
+      shrinkage: auto
+  update_config:
+    update_frequency: 1
+    learning_rate: 0.001
+    batch_size: 32
+    validation_split: 0.2
+  agent_specific_params:
+    n_classes: 4
+    output_confidence: true
+
+# Cognitive Agent Configuration
+cognitive_agent:
+  enabled: true
+  model_config:
+    model_type: adaptive_threshold
+    model_path: null
+    hyperparameters:
+      initial_threshold: 0.7
+      adaptation_rate: 0.05
+      min_threshold: 0.5
+      max_threshold: 0.95
+  update_config:
+    update_frequency: 1
+    learning_rate: 0.001
+    batch_size: 32
+    validation_split: 0.2
+  agent_specific_params:
+    uncertainty_estimation: true
+    confidence_calibration: true
+
+# Coordinator Agent Configuration
+coordinator_agent:
+  enabled: true
+  model_config:
+    model_type: voting
+    model_path: null
+    hyperparameters:
+      voting_strategy: weighted
+      weights: [0.2, 0.3, 0.3, 0.2]
+  update_config:
+    update_frequency: 1
+    learning_rate: 0.001
+    batch_size: 32
+    validation_split: 0.2
+  agent_specific_params:
+    conflict_resolution: true
+    consensus_threshold: 0.8
+
+# Feedback Agent Configuration
+feedback_agent:
+  enabled: true
+  model_config:
+    model_type: reinforcement
+    model_path: null
+    hyperparameters:
+      reward_function: accuracy_based
+      discount_factor: 0.95
+      exploration_rate: 0.1
+  update_config:
+    update_frequency: 1
+    learning_rate: 0.001
+    batch_size: 32
+    validation_split: 0.2
+  agent_specific_params:
+    feedback_delay: 0
+    adaptive_learning: true
+
+# Communication Configuration
+communication:
+  blackboard:
+    enabled: true
+    max_size: 1000
+    ttl_seconds: 3600
+  pubsub:
+    enabled: true
+    max_queue_size: 100
+    retry_attempts: 3
+
+# Data Configuration
+data:
+  sampling_rate: 250.0
+  n_channels: 22
+  epoch_tmin: -0.5
+  epoch_tmax: 4.0
+  frequency_bands:
+    delta: [0.5, 4]
+    theta: [4, 8]
+    alpha: [8, 13]
+    beta: [13, 30]
+    gamma: [30, 100]

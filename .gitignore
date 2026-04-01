@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+.env/
+.venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Data files (large)
+data/*.npy
+data/*.gdf
+data/*.mat
+data/*.edf
+
+# Logs
+logs/
+*.log
+
+# Experiment outputs
+results/
+outputs/
+
+# Copilot temp
+.aone_copilot/
