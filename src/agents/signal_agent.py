@@ -6,6 +6,7 @@ SignalAgent - 信号预处理Agent
 import numpy as np
 from typing import Dict, Any
 from scipy import signal
+from scipy.stats import kurtosis as scipy_kurtosis
 import mne
 from mne.preprocessing import ICA
 from .base_agent import BaseAgent, AgentStatus, AgentMessage, MessageType, MessagePriority
@@ -166,8 +167,8 @@ class SignalAgent(BaseAgent):
         # 基于统计异常检测伪迹成分（作为EOG检测的补充/替代）
         ica_sources = self.ica.get_sources(raw).get_data()
         for comp_idx in range(ica_sources.shape[0]):
-            comp_kurtosis = abs(float(np.mean((ica_sources[comp_idx] - np.mean(ica_sources[comp_idx]))**4 / (np.std(ica_sources[comp_idx])**4 + 1e-10))))
-            if comp_kurtosis > 5.0 and comp_idx not in artifact_indices:
+            comp_kurtosis = abs(scipy_kurtosis(ica_sources[comp_idx], fisher=True))
+            if comp_kurtosis > 3.0 and comp_idx not in artifact_indices:
                 artifact_indices.append(comp_idx)
         
         self.ica.exclude = artifact_indices
@@ -191,18 +192,36 @@ class SignalAgent(BaseAgent):
         n_channels = data.shape[0]
         quality_scores = np.zeros(n_channels)
         
+        # 计算所有通道的中位数方差，用于相对归一化
+        all_variances = np.var(data, axis=1)
+        median_variance = np.median(all_variances)
+        
         for i in range(n_channels):
             channel_data = data[i, :]
             
             # 计算信号质量指标
             variance = np.var(channel_data)
-            max_amplitude = np.max(np.abs(channel_data))
             
-            # 归一化质量分数
-            variance_score = 1.0 / (1.0 + variance / 1000.0)
-            amplitude_score = 1.0 / (1.0 + max_amplitude / 100.0)
+            # 计算过零率 (Zero Crossing Rate)
+            zero_crossings = np.sum(np.diff(np.sign(channel_data)) != 0)
+            zcr = zero_crossings / len(channel_data)
             
-            quality_scores[i] = 0.6 * variance_score + 0.4 * amplitude_score
+            # 计算频谱熵 (Spectral Entropy)
+            freqs, psd = signal.welch(channel_data, fs=self.sfreq)
+            psd_norm = psd / (np.sum(psd) + 1e-10)
+            spectral_entropy = -np.sum(psd_norm * np.log2(psd_norm + 1e-10))
+            # 归一化频谱熵到 [0, 1]
+            max_entropy = np.log2(len(psd_norm))
+            entropy_score = spectral_entropy / max_entropy
+            
+            # 相对归一化（相对于中位数方差）
+            variance_score = 1.0 / (1.0 + variance / (median_variance + 1e-10))
+            
+            # 归一化过零率（假设合理的ZCR范围是0-0.5）
+            zcr_score = 1.0 / (1.0 + zcr * 10.0)
+            
+            # 综合评分公式：0.4 * variance_score + 0.3 * zcr_score + 0.3 * entropy_score
+            quality_scores[i] = 0.4 * variance_score + 0.3 * zcr_score + 0.3 * entropy_score
             quality_scores[i] = np.clip(quality_scores[i], 0, 1)
             
         self.logger.debug(f"Channel quality scores: mean={np.mean(quality_scores):.3f}")

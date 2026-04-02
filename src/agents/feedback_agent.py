@@ -41,6 +41,74 @@ class FeedbackAgent(BaseAgent):
         self.max_history_length = self.config.get('max_history_length', 100)
         self.performance_threshold = self.config.get('performance_threshold', 0.8)
         
+    def compute_shapley_values(self, agent_accuracies: Dict[str, float], overall_accuracy: float) -> Dict[str, float]:
+        """
+        使用 Monte Carlo 近似计算每个 Agent 的 Shapley Value
+        
+        Args:
+            agent_accuracies: 各个 Agent 的准确率字典
+            overall_accuracy: 系统整体准确率
+            
+        Returns:
+            各个 Agent 的 Shapley Value 字典
+        """
+        agents = ["signal_agent", "feature_agent", "decode_agent", "cognitive_agent"]
+        n_classes = 4
+        chance_level = 1.0 / n_classes  # 0.25
+        collaboration_gain = 1.05
+        n_permutations = 100
+        
+        shapley_values = {agent: 0.0 for agent in agents}
+        
+        for _ in range(n_permutations):
+            # 随机排列 agents
+            permutation = np.random.permutation(agents)
+            
+            # 计算每个 agent 在当前排列中的边际贡献
+            for i, agent in enumerate(permutation):
+                # 计算加入该 agent 前的联盟价值 v(S)
+                if i == 0:
+                    # 空集
+                    v_s = chance_level
+                else:
+                    # 前面的 agents 形成的联盟
+                    previous_agents = permutation[:i]
+                    if len(previous_agents) == 1:
+                        # 单个 agent
+                        v_s = agent_accuracies[previous_agents[0]]
+                    else:
+                        # 多个 agent：加权平均 * 协作增益因子
+                        avg_acc = np.mean([agent_accuracies[a] for a in previous_agents])
+                        v_s = avg_acc * collaboration_gain
+                
+                # 计算加入该 agent 后的联盟价值 v(S ∪ {i})
+                if i == len(agents) - 1:
+                    # 全集
+                    v_s_union_i = overall_accuracy
+                else:
+                    # 加入当前 agent 后的联盟
+                    current_agents = permutation[:i+1]
+                    if len(current_agents) == 1:
+                        # 单个 agent
+                        v_s_union_i = agent_accuracies[agent]
+                    else:
+                        # 多个 agent：加权平均 * 协作增益因子
+                        avg_acc = np.mean([agent_accuracies[a] for a in current_agents])
+                        v_s_union_i = avg_acc * collaboration_gain
+                
+                # 边际贡献
+                marginal_contribution = v_s_union_i - v_s
+                
+                # 累加到该 agent 的 Shapley Value
+                shapley_values[agent] += marginal_contribution
+        
+        # 计算平均值
+        for agent in agents:
+            shapley_values[agent] /= n_permutations
+            
+        self.logger.debug(f"Shapley values computed: {shapley_values}")
+        return shapley_values
+        
     def process(self, input_data: Dict[str, Any]) -> Dict[str, Any]:
         """
         处理用户反馈和系统输出，评估性能并触发更新
@@ -94,13 +162,22 @@ class FeedbackAgent(BaseAgent):
         # 更新累计反馈计数
         self.cumulative_feedback += 1
         
+        # 如果 input_data 中包含 agent_accuracies，计算 Shapley Values
+        shapley_values = {}
+        if 'agent_accuracies' in input_data and 'overall_accuracy' in input_data:
+            shapley_values = self.compute_shapley_values(
+                input_data['agent_accuracies'],
+                input_data['overall_accuracy']
+            )
+        
         self._set_status(AgentStatus.IDLE)
         
         return {
             'performance_metrics': performance_metrics,
             'update_dispatched': update_dispatched,
             'update_details': update_details,
-            'cumulative_feedback': self.cumulative_feedback
+            'cumulative_feedback': self.cumulative_feedback,
+            'shapley_values': shapley_values
         }
         
     def _evaluate_performance(self, predictions: List[Any], 

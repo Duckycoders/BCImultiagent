@@ -158,6 +158,7 @@ class BCIMACAPipeline:
         self.logger.info(f"Training with {len(train_data)} trials")
 
         all_features: List[np.ndarray] = []
+        all_cleaned_data: List[np.ndarray] = []
         sfreq = self.config.data.sampling_rate if self.config else 250.0
 
         for trial_idx in range(len(train_data)):
@@ -166,14 +167,24 @@ class BCIMACAPipeline:
                 signal_output["cleaned_data"], sfreq
             )
             all_features.append(feature_output["feature_vector"])
+            all_cleaned_data.append(signal_output["cleaned_data"])
 
         features_array = np.array(all_features)
+        cleaned_data_array = np.array(all_cleaned_data)
 
         decode_agent = self.agents.get("decode_agent")
         if decode_agent is None:
             raise RuntimeError("Decode agent is not available for training")
 
-        train_result = decode_agent.train(features_array, train_labels)
+        # 根据模型类型选择训练数据
+        model_type = decode_agent.config.get("model_type", "lda")
+        if model_type == "eegnet":
+            # EEGNet 模式使用 cleaned_data
+            train_result = decode_agent.train(cleaned_data_array, train_labels)
+        else:
+            # LDA 模式使用 features_array
+            train_result = decode_agent.train(features_array, train_labels)
+        
         self.logger.info(
             f"Training completed — accuracy: {train_result.get('train_accuracy', 'N/A')}"
         )
@@ -272,7 +283,7 @@ class BCIMACAPipeline:
         self.blackboard.write("features", "latest_output", feature_output, "feature_agent")
 
         # Step 3: Decode Agent — classify
-        decode_output = self._run_decode_agent(feature_output["feature_vector"])
+        decode_output = self._run_decode_agent(signal_output["cleaned_data"], feature_output["feature_vector"])
         result["intermediate_results"]["decode_agent"] = decode_output
         self.blackboard.write("decode_results", "latest_output", decode_output, "decode_agent")
 
@@ -283,7 +294,7 @@ class BCIMACAPipeline:
 
         # Step 4: Cognitive Agent — assess cognitive state
         cognitive_output = self._run_cognitive_agent(
-            feature_output["feature_vector"], decode_output
+            feature_output["feature_vector"], feature_output.get("feature_names", []), decode_output
         )
         result["intermediate_results"]["cognitive_agent"] = cognitive_output
         result["cognitive_state"] = cognitive_output
@@ -360,10 +371,11 @@ class BCIMACAPipeline:
             flat_features = cleaned_data.flatten()
             return {"feature_vector": flat_features, "feature_names": [], "feature_importance": {}}
 
-    def _run_decode_agent(self, feature_vector: np.ndarray) -> Dict[str, Any]:
-        """Run Decode Agent on extracted features.
+    def _run_decode_agent(self, cleaned_data: np.ndarray, feature_vector: np.ndarray) -> Dict[str, Any]:
+        """Run Decode Agent on extracted features and cleaned data.
 
         Args:
+            cleaned_data: Cleaned EEG data from Signal Agent.
             feature_vector: Feature vector from Feature Agent.
 
         Returns:
@@ -374,18 +386,19 @@ class BCIMACAPipeline:
             return {"predicted_class": 0, "confidence_score": 0.0, "class_probabilities": []}
 
         try:
-            return agent.process({"feature_vector": feature_vector})
+            return agent.process({"cleaned_data": cleaned_data, "feature_vector": feature_vector})
         except Exception as exc:
             self.logger.error(f"Decode Agent error: {exc}", exc_info=True)
             return {"predicted_class": 0, "confidence_score": 0.0, "class_probabilities": []}
 
     def _run_cognitive_agent(
-        self, feature_vector: np.ndarray, decode_results: Dict[str, Any]
+        self, feature_vector: np.ndarray, feature_names: List[str], decode_results: Dict[str, Any]
     ) -> Dict[str, Any]:
         """Run Cognitive Agent to assess cognitive state.
 
         Args:
             feature_vector: Feature vector from Feature Agent.
+            feature_names: Feature names from Feature Agent.
             decode_results: Output from Decode Agent.
 
         Returns:
@@ -402,7 +415,7 @@ class BCIMACAPipeline:
 
         try:
             return agent.process(
-                {"feature_vector": feature_vector, "decode_results": decode_results}
+                {"feature_vector": feature_vector, "feature_names": feature_names, "decode_results": decode_results}
             )
         except Exception as exc:
             self.logger.error(f"Cognitive Agent error: {exc}", exc_info=True)

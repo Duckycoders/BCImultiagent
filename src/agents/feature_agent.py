@@ -47,6 +47,9 @@ class FeatureAgent(BaseAgent):
         """
         self._set_status(AgentStatus.PROCESSING)
         
+        # Clear feature names to prevent accumulation across calls
+        self.feature_names.clear()
+        
         cleaned_data = input_data.get('cleaned_data')
         if cleaned_data is None:
             self.logger.error("No cleaned_data found in input")
@@ -108,11 +111,14 @@ class FeatureAgent(BaseAgent):
             skew_val = stats.skew(channel_data)
             kurt_val = stats.kurtosis(channel_data)
             
-            # Hjorth参数
+            # Hjorth parameters (Hjorth, 1970)
             activity = np.var(channel_data)
-            mobility = np.sqrt(np.var(np.diff(channel_data)) / (activity + 1e-10))
-            complexity = (np.var(np.diff(np.diff(channel_data))) / 
-                        (np.var(np.diff(channel_data)) + 1e-10)) / (mobility + 1e-10)
+            dx = np.diff(channel_data)
+            ddx = np.diff(dx)
+            mobility = np.sqrt(np.var(dx) / (activity + 1e-10))
+            # Complexity = Mobility(dx) / Mobility(x)
+            mobility_dx = np.sqrt(np.var(ddx) / (np.var(dx) + 1e-10))
+            complexity = mobility_dx / (mobility + 1e-10)
             
             # RMS
             rms = np.sqrt(np.mean(channel_data ** 2))
@@ -165,13 +171,15 @@ class FeatureAgent(BaseAgent):
         for i in range(n_channels):
             channel_data = data[i, :]
             
-            # 计算功率谱密度
-            freqs, psd = signal.welch(channel_data, fs=sfreq, nperseg=min(256, len(channel_data)))
+            # Compute PSD via Welch's method (2-second window for ~0.5 Hz resolution)
+            nperseg = min(int(2 * sfreq), len(channel_data))
+            freqs, psd = signal.welch(channel_data, fs=sfreq, nperseg=nperseg,
+                                      noverlap=nperseg // 2, window='hann')
             
-            # 计算各频段能量
+            # Compute band powers (half-open intervals to avoid double-counting)
             band_powers = {}
             for band_name, (low, high) in bands.items():
-                idx = np.logical_and(freqs >= low, freqs <= high)
+                idx = np.logical_and(freqs >= low, freqs < high)
                 band_power = np.mean(psd[idx])
                 band_powers[band_name] = band_power
                 
@@ -185,9 +193,11 @@ class FeatureAgent(BaseAgent):
                 self.feature_names.append(f'ch{i}_spectral_{band_name}_power')
                 self.feature_names.append(f'ch{i}_spectral_{band_name}_relative')
                 
-            # 频谱熵
+            # Spectral entropy (normalized to [0, 1] using log2)
             psd_norm = psd / (np.sum(psd) + 1e-10)
-            spectral_entropy = -np.sum(psd_norm * np.log(psd_norm + 1e-10))
+            max_entropy = np.log2(max(len(psd_norm), 2))
+            spectral_entropy = -np.sum(psd_norm * np.log2(psd_norm + 1e-10))
+            spectral_entropy = spectral_entropy / (max_entropy + 1e-10)
             features.append(spectral_entropy)
             self.feature_names.append(f'ch{i}_spectral_entropy')
             

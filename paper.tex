@@ -98,7 +98,7 @@ The Signal Agent is responsible for raw EEG signal preprocessing, including band
 \label{eq:kurtosis}
 \end{equation}
 
-\noindent where $s_i$ is the $i$-th ICA source component, $\mu_i$ and $\sigma_i$ are its mean and standard deviation, and $\tau_\kappa = 5.0$ is the kurtosis threshold. The Signal Agent also computes per-channel quality scores based on amplitude variance, zero-crossing rate, and spectral entropy, providing a signal quality assessment $q \in [0, 1]$ for downstream agents.
+\noindent where $s_i$ is the $i$-th ICA source component, $\mu_i$ and $\sigma_i$ are its mean and standard deviation, and $\tau_\kappa = 3.0$ is the Fisher kurtosis threshold (a normal distribution has Fisher kurtosis of 0; values exceeding 3.0 indicate significantly non-Gaussian components likely caused by artifacts). The Signal Agent also computes per-channel quality scores based on amplitude variance, zero-crossing rate, and spectral entropy, providing a signal quality assessment $q \in [0, 1]$ for downstream agents.
 
 \subsubsection{Feature Agent (FA)}
 The Feature Agent extracts a comprehensive multi-domain feature vector from the cleaned EEG signal:

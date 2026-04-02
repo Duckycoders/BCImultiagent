@@ -39,6 +39,7 @@ class EEGNet(nn.Module):
         self.D = 2   # 深度乘数
         self.F2 = self.F1 * self.D  # 第二个卷积层的滤波器数量
         self.kernel_length = 64
+        self.n_classes = n_classes
         
         # 第一层：时间卷积
         self.temporal_conv = nn.Conv2d(
@@ -79,11 +80,8 @@ class EEGNet(nn.Module):
         self.avg_pool2 = nn.AvgPool2d((1, 8))
         self.dropout2 = nn.Dropout(dropout_rate)
         
-        # 分类头
-        self.classification_head = nn.Linear(
-            self.F2 * (n_samples // 32),  # 32 = 4 * 8 (pooling factors)
-            n_classes
-        )
+        # 分类头将在第一次 forward 时动态创建
+        self.classification_head = None
         
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -116,6 +114,11 @@ class EEGNet(nn.Module):
         
         # 展平
         x = x.reshape(x.size(0), -1)
+        
+        # 动态创建分类头（第一次运行时）
+        if self.classification_head is None:
+            flattened_dim = x.size(1)
+            self.classification_head = nn.Linear(flattened_dim, self.n_classes).to(x.device)
         
         # 分类
         x = self.classification_head(x)

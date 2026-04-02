@@ -101,9 +101,12 @@ class CoordinatorAgent(BaseAgent):
 
         # Apply conflict-based adjustments to the final prediction
         final_prediction = decode_result
+        # Extract fatigue level from cognitive output
+        fatigue_level = cognitive_output.get('fatigue_level', 'alert')
+
         if conflict_report['has_conflicts']:
-            # If attention is distracted/fatigued, reduce confidence
-            if attention_state in ('distracted', 'fatigued'):
+            # If attention is distracted or user is fatigued, reduce confidence
+            if attention_state == 'distracted' or fatigue_level == 'fatigued':
                 decision_confidence *= 0.7
 
         # Record decision history
@@ -156,10 +159,13 @@ class CoordinatorAgent(BaseAgent):
         decode_conf = agent_outputs.get('decode', {}).get('confidence_score', 0.5)
         cognitive_conf = agent_outputs.get('cognitive', {}).get('state_confidence', 0.5)
         
-        # 加权平均
+        total_weight = decode_weight + cognitive_weight
+        if total_weight < 1e-10:
+            total_weight = 1.0
+            self.logger.warning("Agent weights sum to zero, using equal weights")
         fused['weighted_confidence'] = (
-            self.agent_weights.get('decode_agent', 0.3) * decode_conf +
-            self.agent_weights.get('cognitive_agent', 0.3) * cognitive_conf
+            (decode_weight / total_weight) * decode_conf +
+            (cognitive_weight / total_weight) * cognitive_conf
         )
         
         self.logger.debug(f"Fused results with weights: {self.agent_weights}")
@@ -189,12 +195,12 @@ class CoordinatorAgent(BaseAgent):
                 'action': 'increase_weight_for_signal_agent'
             })
             
-        # 检查认知状态与解码结果是否一致
-        if cognitive_state == 'high' and decode_result in ['rest', 'idle']:
+        # 检查注意力状态与解码结果是否一致
+        if cognitive_state == 'distracted' and decode_result not in ['rest', 'idle']:
             conflicts.append({
-                'type': 'cognitive_decode_mismatch',
+                'type': 'attention_decode_mismatch',
                 'severity': 'medium',
-                'description': 'High cognitive load but decode result suggests low activity',
+                'description': 'Distracted attention state but decode result suggests high activity',
                 'action': 'adjust_decode_threshold'
             })
             
